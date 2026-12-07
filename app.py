@@ -20,10 +20,7 @@ with st.sidebar:
     st.markdown("**Current lessons**")
     st.caption("Demi-plié · Tendu · Arabesque")
     st.caption("Camera-dependent practice cues — not grades or medical advice")
-    if getattr(st.user, "is_logged_in", False):
-        st.caption("Signed-in account")
-    else:
-        st.caption("Local demo account · session only")
+    st.caption("Local demo account · session only")
 
 page = st.navigation(
     [

@@ -12,15 +12,10 @@ profile = st.session_state.account_profile
 st.title("My account")
 st.write("Manage privacy and local data.")
 
-is_logged_in = bool(getattr(st.user, "is_logged_in", False))
-if is_logged_in:
-    identity = getattr(st.user, "email", None) or getattr(st.user, "name", None) or "Signed-in user"
-    st.success(f"Signed in as {identity}")
-else:
-    st.info(
-        "Local demo mode is active. Your settings are available during this browser session only. "
-        "Secure cross-session accounts will be enabled after an OIDC provider and database are connected.",
-    )
+st.info(
+    "Local demo mode is active. Your settings are available during this browser session only. "
+    "Secure cross-session accounts will be enabled after an OIDC provider and database are connected.",
+)
 
 st.subheader("Privacy and data")
 profile["retain_videos"] = st.checkbox(
