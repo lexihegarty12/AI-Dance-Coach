@@ -192,12 +192,12 @@ def render(video_path: Path, output_dir: Path, threshold: float, analysis: str, 
                             time_annotation = next((item for item in annotations if item["start_seconds"] <= timestamp < item["end_seconds"]), None)
                             if time_annotation:
                                 color = (0, 0, 255)
-                                label = time_annotation["label"]
+                                label = f"Arabesque detected — {time_annotation['label']}"
                             elif offset > threshold:
                                 color = (0, 0, 255)
-                                label = "Check supporting hip - keep lift through standing side"
+                                label = "Arabesque detected — check supporting hip and keep lift through standing side"
                             else:
-                                label = "Supporting hip stacked over foot - good"
+                                label = "Arabesque detected — supporting hip stacked over foot"
                     else:
                         lean, _, _ = torso_lean(points)
                         if lean > threshold:
