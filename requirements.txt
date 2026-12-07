@@ -2,6 +2,8 @@ streamlit==1.50.0
 pandas==2.2.3
 certifi>=2024.2.2
 numpy>=2,<3
-opencv-python-headless==4.11.0.86
 mediapipe==1.2.3
+# MediaPipe requires the contrib distribution; install its headless wheel last
+# so Streamlit Cloud does not try to load GUI-only libGL dependencies.
+opencv-contrib-python-headless==5.1.0.95
 imageio-ffmpeg==0.6.0
