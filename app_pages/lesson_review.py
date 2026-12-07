@@ -441,10 +441,10 @@ technique = load_technique_data(technique_path)
 feedback_title, feedback_text = dynamic_feedback(lesson, camera_view, technique)
 video_path = Path(processed["feedback"]) if processed.get("feedback") else None
 show_progress(100, "Feedback video ready")
-st.subheader("Feedback")
+st.subheader("Video analysis")
 video_col, feedback_col = st.columns([1.55, 1], gap="large")
 with video_col:
-    st.subheader("Videos")
+    st.subheader("Your video")
     if video_path is not None and video_path.exists():
         st.video(str(video_path))
         st.caption("Analyzed video with tracking overlay")
