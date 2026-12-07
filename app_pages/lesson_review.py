@@ -1,6 +1,7 @@
 import tempfile
 import subprocess
 import shutil
+import sys
 from pathlib import Path
 
 import pandas as pd
@@ -8,13 +9,18 @@ import streamlit as st
 
 from app_core import LESSONS, REFERENCE_BENCHMARK_DIR, load_technique_data, local_reference_videos
 from app_state import save_review_session
+from ui import inject_app_styles
+
+inject_app_styles()
 
 try:
     import cv2
-except (ImportError, ModuleNotFoundError):
+    cv2_import_error = None
+except (ImportError, ModuleNotFoundError) as exc:
     # Hosted environments may have an incompatible optional OpenCV build.
     # The app can still run in preview mode without computer-vision analysis.
     cv2 = None
+    cv2_import_error = repr(exc)
 
 
 MAX_UPLOAD_BYTES = 100 * 1024 * 1024
@@ -183,30 +189,79 @@ def video_metadata(video_bytes: bytes, filename: str) -> tuple[float, int, int] 
 
 
 def fallback_uploaded_video(video_bytes: bytes, filename: str, prefix: str) -> dict[str, str]:
-    """Keep the hosted app usable when optional computer vision packages are unavailable."""
+    """Keep the upload available without pretending it has been analyzed.
+
+    The original upload is intentionally *not* returned as ``feedback``. A
+    feedback video must be rendered by ``render_feedback_video.render`` so the
+    green landmark skeleton and alignment line are permanently encoded into
+    every displayed/downloaded video.
+    """
     work_dir = Path(tempfile.mkdtemp(prefix=prefix))
     suffix = Path(filename).suffix.lower() or ".mp4"
     input_path = work_dir / f"uploaded_video{suffix}"
     input_path.write_bytes(video_bytes)
     return {
         "input": str(input_path),
-        "feedback": str(input_path),
+        "feedback": "",
         "annotated": str(work_dir / "annotated_sample.jpg"),
         "technique": str(work_dir / "technique_results.csv"),
         "fallback": "true",
     }
 
 
-@st.cache_data(show_spinner=False, max_entries=4)
+def require_annotated_feedback(video_path: Path) -> Path:
+    """Return only a real rendered feedback video, never the raw upload."""
+    if not video_path.exists() or video_path.stat().st_size < 10_000:
+        raise RuntimeError("The analyzer did not produce an annotated feedback video.")
+    return video_path
+
+
+def process_arabesque_subprocess(video_bytes: bytes, filename: str) -> dict[str, str]:
+    """Run arabesque analysis in a clean Python process for the live app."""
+    work_dir = Path(tempfile.mkdtemp(prefix="dance_coach_arabesque_subprocess_"))
+    suffix = Path(filename).suffix.lower() or ".mp4"
+    input_path = work_dir / f"uploaded_video{suffix}"
+    results_dir = work_dir / "results"
+    input_path.write_bytes(video_bytes)
+    commands = [
+        [sys.executable, "src/analyze_arabesque.py", str(input_path), "--output-dir", str(results_dir)],
+        [
+            sys.executable,
+            "src/render_feedback_video.py",
+            str(input_path),
+            "--output-dir",
+            str(results_dir),
+            "--threshold",
+            "0.12",
+            "--analysis",
+            "hip_alignment",
+            "--annotations",
+            str(work_dir / "no_annotations.json"),
+        ],
+    ]
+    for command in commands:
+        completed = subprocess.run(command, cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True)
+        if completed.returncode != 0:
+            details = (completed.stderr or completed.stdout or "Analyzer subprocess failed").strip().splitlines()[-1]
+            raise RuntimeError(details)
+    feedback_path = results_dir / "feedback_video.mp4"
+    return {
+        "input": str(input_path),
+        "feedback": str(require_annotated_feedback(feedback_path)),
+        "annotated": str(results_dir / "annotated_sample.jpg"),
+        "technique": str(results_dir / "technique_results.csv"),
+    }
+
+
 def process_uploaded_video(video_bytes: bytes, filename: str, camera_view: str) -> dict[str, str]:
     """Analyze and render one uploaded demi-plié clip."""
     if cv2 is None:
-        return fallback_uploaded_video(video_bytes, filename, "dance_coach_preview_")
+        raise RuntimeError(f"OpenCV is unavailable in the live analyzer process: {cv2_import_error}")
     try:
         from src.analyze_technique import analyze_video
         from src.render_feedback_video import render
-    except ModuleNotFoundError:
-        return fallback_uploaded_video(video_bytes, filename, "dance_coach_preview_")
+    except ModuleNotFoundError as exc:
+        raise RuntimeError(f"Analyzer dependency is unavailable: {exc}") from exc
     work_dir = Path(tempfile.mkdtemp(prefix="dance_coach_"))
     suffix = Path(filename).suffix.lower() or ".mp4"
     input_path = work_dir / f"uploaded_video{suffix}"
@@ -223,22 +278,21 @@ def process_uploaded_video(video_bytes: bytes, filename: str, camera_view: str) 
     )
     return {
         "input": str(input_path),
-        "feedback": str(feedback_path),
+        "feedback": str(require_annotated_feedback(feedback_path)),
         "annotated": str(annotated_path),
         "technique": str(technique_path),
     }
 
 
-@st.cache_data(show_spinner=False, max_entries=4)
 def process_uploaded_tendu(video_bytes: bytes, filename: str, camera_view: str) -> dict[str, str]:
     """Analyze and render one uploaded front-view tendu clip."""
     if cv2 is None:
-        return fallback_uploaded_video(video_bytes, filename, "dance_coach_tendu_preview_")
+        raise RuntimeError(f"OpenCV is unavailable in the live analyzer process: {cv2_import_error}")
     try:
         from src.analyze_turnout_proxy import analyze as analyze_tendu
         from src.render_feedback_video import render
-    except ModuleNotFoundError:
-        return fallback_uploaded_video(video_bytes, filename, "dance_coach_tendu_preview_")
+    except ModuleNotFoundError as exc:
+        raise RuntimeError(f"Analyzer dependency is unavailable: {exc}") from exc
     work_dir = Path(tempfile.mkdtemp(prefix="dance_coach_tendu_"))
     suffix = Path(filename).suffix.lower() or ".mp4"
     input_path = work_dir / f"uploaded_video{suffix}"
@@ -255,22 +309,21 @@ def process_uploaded_tendu(video_bytes: bytes, filename: str, camera_view: str) 
     )
     return {
         "input": str(input_path),
-        "feedback": str(feedback_path),
+        "feedback": str(require_annotated_feedback(feedback_path)),
         "annotated": str(annotated_path),
         "technique": str(technique_path),
     }
 
 
-@st.cache_data(show_spinner=False, max_entries=4)
 def process_uploaded_arabesque(video_bytes: bytes, filename: str, camera_view: str) -> dict[str, str]:
     """Analyze and render one uploaded arabesque clip."""
     if cv2 is None:
-        return fallback_uploaded_video(video_bytes, filename, "dance_coach_arabesque_preview_")
+        return process_arabesque_subprocess(video_bytes, filename)
     try:
         from src.analyze_arabesque import analyze_video as analyze_arabesque
         from src.render_feedback_video import render
-    except ModuleNotFoundError:
-        return fallback_uploaded_video(video_bytes, filename, "dance_coach_arabesque_preview_")
+    except ModuleNotFoundError as exc:
+        raise RuntimeError(f"Analyzer dependency is unavailable: {exc}") from exc
     work_dir = Path(tempfile.mkdtemp(prefix="dance_coach_arabesque_"))
     suffix = Path(filename).suffix.lower() or ".mp4"
     input_path = work_dir / f"uploaded_video{suffix}"
@@ -280,29 +333,136 @@ def process_uploaded_arabesque(video_bytes: bytes, filename: str, camera_view: s
     feedback_path = render(
         input_path,
         results_dir,
-        threshold=0.35,
+        threshold=0.12,
         analysis="hip_alignment",
         annotations_path=work_dir / "no_annotations.json",
         frame_stride=2,
     )
     return {
         "input": str(input_path),
-        "feedback": str(feedback_path),
+        "feedback": str(require_annotated_feedback(feedback_path)),
         "annotated": str(results_dir / "annotated_sample.jpg"),
         "technique": str(results_dir / "technique_results.csv"),
     }
 
 
-st.markdown('<div class="eyebrow">Technique assessment · lesson review</div>', unsafe_allow_html=True)
-st.title("Practice review")
-st.markdown('<p class="lede">Upload one short clip, choose the camera angle, and receive a focused, camera-aware practice report.</p>', unsafe_allow_html=True)
+def dynamic_feedback(lesson: dict[str, object], camera_view: str, technique: pd.DataFrame | None) -> tuple[str, str]:
+    """Turn measured clip values into one concise, step-specific cue."""
+    if technique is None or technique.empty:
+        return "Feedback is unavailable", "The clip could not be tracked reliably."
+    analysis = lesson.get("analysis")
+    if analysis == "plie" and camera_view == "Front":
+        left = float(technique["left_knee_to_toe_offset"].mean())
+        right = float(technique["right_knee_to_toe_offset"].mean())
+        if max(left, right) > 0.35:
+            return "Knee tracking", "Reduce the turnout slightly and let both knees follow the direction of the toes."
+        return "Knee tracking", "Your knees stay over the toes in this clip. Keep the same foot pressure as you rise."
+    if analysis == "plie" and camera_view == "Side":
+        torso = float(technique["torso_lean_degrees"].mean())
+        depth = float(technique["plie_depth_angle"].mean())
+        if torso > 8:
+            return "Torso and depth", "Keep the ribs over the hips as you lower. Build depth only while the torso stays tall."
+        if depth > 170:
+            return "Torso and depth", "Your torso stays organized. Try a little more plié depth without losing the same alignment."
+        return "Torso and depth", "Your torso stays organized through the bend. Repeat the same controlled depth."
+    if analysis == "tendu":
+        deviation = float((technique["left_foot_alignment_deviation_degrees"].mean() + technique["right_foot_alignment_deviation_degrees"].mean()) / 2)
+        if deviation > 8:
+            return "Foot line", "Brush through the floor and finish through the toes without letting the ankle roll."
+        return "Foot line", "Your foot line stays consistent in this clip. Keep brushing through the floor on the return."
+    if analysis == "arabesque":
+        if "arabesque_detected" in technique.columns:
+            arabesque_frames = technique[technique["arabesque_detected"].fillna(0).astype(bool)]
+            if arabesque_frames.empty:
+                return "Arabesque not detected", "Raise one leg behind you and extend it before repeating the clip."
+            technique = arabesque_frames
+        hip = float(technique.get("supporting_hip_offset_ratio", pd.Series([0.0])).mean())
+        if hip > 0.12:
+            return "Supporting hip", "Lower the working leg slightly and keep the supporting hip over the standing foot."
+        if hip < 0.04:
+            return "Supporting hip", "Your supporting hip stays close to the standing foot. Keep that placement as the leg lengthens."
+        return "Supporting hip", "Keep the supporting hip over the standing foot as you build the working-leg line."
+    return str(lesson["focus"]), "Repeat the step and keep the same camera setup."
 
-selected_lesson = st.selectbox("Choose a lesson", list(LESSONS), index=0)
+
+# Focused live-demo layout: upload, pink processing bar, then videos and feedback.
+st.title("Technique feedback")
+selected_lesson = st.selectbox("Choose a step", list(LESSONS), index=0)
 lesson = LESSONS[selected_lesson]
-with st.container(border=True):
-    st.markdown(f'<div class="report-kicker">Selected lesson</div><h3 style="margin:.3rem 0 .2rem">{selected_lesson}</h3>', unsafe_allow_html=True)
-    st.caption(lesson["level"])
-    st.write(lesson["description"])
+camera_view = st.selectbox("Camera angle", ["Front", "Side"])
+uploaded_file = st.file_uploader("Upload a short video", type=["mp4", "mov", "m4v"])
+st.markdown('<div class="upload-meta">MP4, MOV, or M4V · up to 60 seconds · full body visible</div>', unsafe_allow_html=True)
+
+if uploaded_file is None:
+    st.stop()
+
+video_bytes = uploaded_file.getvalue()
+if len(video_bytes) > MAX_UPLOAD_BYTES:
+    st.error("This video is larger than 100 MB.")
+    st.stop()
+metadata = video_metadata(video_bytes, uploaded_file.name)
+if metadata is None and cv2 is not None:
+    st.error("We could not read this video. Try exporting it as MP4 or MOV.")
+    st.stop()
+if metadata is not None:
+    duration, width, height = metadata
+    if duration <= 0 or duration > MAX_UPLOAD_SECONDS:
+        st.error("Please upload a clip between 1 and 60 seconds long.")
+        st.stop()
+    if width < 320 or height < 320:
+        st.error("This video is too small to analyze reliably.")
+        st.stop()
+
+progress_slot = st.empty()
+
+def show_progress(percent: int, label: str) -> None:
+    progress_slot.markdown(
+        f'<div class="feedback-progress"><div style="width:{percent}%"></div></div><div class="feedback-progress-label">{label}</div>',
+        unsafe_allow_html=True,
+    )
+
+show_progress(8, "Preparing video…")
+try:
+    show_progress(18, "Tracking body landmarks…")
+    if lesson.get("analysis") == "tendu":
+        processed = process_uploaded_tendu(video_bytes, uploaded_file.name, camera_view)
+    elif lesson.get("analysis") == "arabesque":
+        processed = process_uploaded_arabesque(video_bytes, uploaded_file.name, camera_view)
+    else:
+        processed = process_uploaded_video(video_bytes, uploaded_file.name, camera_view)
+    show_progress(92, "Rendering feedback video…")
+except (ImportError, ModuleNotFoundError, OSError, RuntimeError, ValueError) as exc:
+    show_progress(100, "Analysis failed")
+    st.error(f"The video could not be analyzed: {exc}")
+    st.stop()
+
+technique_path = Path(processed["technique"])
+technique = load_technique_data(technique_path)
+feedback_title, feedback_text = dynamic_feedback(lesson, camera_view, technique)
+video_path = Path(processed["feedback"]) if processed.get("feedback") else None
+show_progress(100, "Feedback video ready")
+st.subheader("Feedback")
+video_col, feedback_col = st.columns([1.55, 1], gap="large")
+with video_col:
+    st.subheader("Videos")
+    if video_path is not None and video_path.exists():
+        st.video(str(video_path))
+        st.caption("Analyzed video with tracking overlay")
+    else:
+        st.video(video_bytes)
+        st.caption("Uploaded video")
+with feedback_col:
+    st.subheader(f"Feedback on your {selected_lesson}")
+    st.markdown(f"### {feedback_title}")
+    st.write(feedback_text)
+st.stop()
+
+
+st.title("Ballet technique feedback")
+st.markdown('<p class="lede">Upload a short clip, select the camera angle, and receive feedback.</p>', unsafe_allow_html=True)
+
+selected_lesson = st.selectbox("Choose a step", list(LESSONS), index=0)
+lesson = LESSONS[selected_lesson]
 
 if lesson.get("analysis") in ("plie", "tendu", "arabesque"):
     camera_view = st.selectbox(
@@ -310,10 +470,6 @@ if lesson.get("analysis") in ("plie", "tendu", "arabesque"):
         ["Front", "Side"],
         help="Choose the view that matches your recording. The app uses different practice cues for each angle.",
     )
-    if camera_view == "Front":
-        st.caption("Front view → knee alignment for plié · foot alignment for tendu · supporting hip for arabesque")
-    else:
-        st.caption("Side view → posture and depth for plié · foot line for tendu · supporting hip for arabesque")
     with st.expander("Recording tips", expanded=False):
         st.markdown(
             "- Record one dancer for 5–60 seconds.\n"
@@ -326,11 +482,11 @@ if lesson.get("analysis") in ("plie", "tendu", "arabesque"):
         type=["mp4", "mov", "m4v"],
         help="Use one dancer, a stationary camera, and keep your full body visible.",
     )
+    st.markdown('<div class="upload-meta">MP4, MOV, or M4V · up to 60 seconds · full body visible</div>', unsafe_allow_html=True)
     if uploaded_file is None:
         with st.container(border=True):
             st.subheader("Upload a clip to begin")
-            st.write("Your video will be analyzed after you upload it. No example video is loaded.")
-            st.caption("MP4, MOV, or M4V · Maximum length: 60 seconds · One dancer, full body in frame")
+            st.write("Upload a clip to begin.")
         st.stop()
 
     if uploaded_file is not None:
@@ -357,14 +513,25 @@ if lesson.get("analysis") in ("plie", "tendu", "arabesque"):
                 st.stop()
             st.caption(f"Ready to analyze · {duration:.1f} seconds · {width}×{height}")
         loading_label = "Analyzing tendu" if lesson.get("analysis") == "tendu" else f"Analyzing your {selected_lesson.lower()}..."
-        with st.spinner(loading_label):
+        progress_bar = st.progress(8, text="Preparing your video…")
+        st.caption("Usually about 20–60 seconds, depending on clip length.")
+        try:
+            progress_bar.progress(18, text="Tracking body landmarks…")
             if lesson.get("analysis") == "tendu":
                 processed = process_uploaded_tendu(video_bytes, uploaded_file.name, camera_view)
             elif lesson.get("analysis") == "arabesque":
                 processed = process_uploaded_arabesque(video_bytes, uploaded_file.name, camera_view)
             else:
                 processed = process_uploaded_video(video_bytes, uploaded_file.name, camera_view)
-        video_path = Path(processed["feedback"])
+            progress_bar.progress(92, text="Rendering feedback video…")
+            progress_bar.progress(100, text="Feedback video ready")
+        except (ImportError, ModuleNotFoundError, OSError, RuntimeError, ValueError) as exc:
+            progress_bar.empty()
+            st.error("The video was uploaded, but the analysis could not finish.")
+            st.info("Try the same clip again after checking that the full body is visible and the camera is stationary.")
+            st.caption(f"Analyzer detail: {exc}")
+            st.stop()
+        video_path = Path(processed["feedback"]) if processed.get("feedback") else None
         annotated_path = Path(processed["annotated"])
         technique_path = Path(processed["technique"])
         hosted_preview = processed.get("fallback") == "true"
@@ -393,10 +560,10 @@ else:
 
 st.markdown('<div class="eyebrow" style="margin-top:2rem">Assessment report</div>', unsafe_allow_html=True)
 st.subheader("Your dance correction")
-primary_focus = "Stay upright and control the depth" if lesson.get("analysis") == "plie" and camera_view == "Side" else lesson["focus"]
+primary_focus = "Stay tall and control the depth" if lesson.get("analysis") == "plie" and camera_view == "Side" else lesson["focus"]
 st.markdown('<div class="report-kicker">One focus for this repetition</div>', unsafe_allow_html=True)
 st.markdown(f'<h2 style="margin:.35rem 0 .8rem">{primary_focus}</h2>', unsafe_allow_html=True)
-st.markdown('<div class="assessment-note">Use the coaching cue below to make one specific adjustment, then repeat the same phrase. The report is about your movement—not a grade.</div>', unsafe_allow_html=True)
+st.markdown('<div class="assessment-note">Make one adjustment, then repeat the phrase.</div>', unsafe_allow_html=True)
 
 with st.expander("Video quality", expanded=False):
     if score is None:
@@ -405,25 +572,30 @@ with st.expander("Video quality", expanded=False):
         quality_col, status_col = st.columns(2)
         quality_col.metric("Usable pose frames", f"{len(technique)}/{len(pd.read_csv(technique_path))}")
         status_col.markdown(f'<span class="status-chip {score_class}">{score_label}</span>', unsafe_allow_html=True)
-        st.caption("This is a capture-quality check only. It does not score your ballet technique.")
+        st.caption("Capture quality only; this is not a technique score.")
 
 video_col, cue_col = st.columns([1.55, 1], gap="large")
 with video_col:
     with st.container(border=True):
         st.subheader("Practice video")
-        st.video(str(video_path))
+        if hosted_preview or video_path is None or not video_path.exists():
+            st.error("No analyzed video was created. The app will not show the raw upload as feedback because it has no tracking overlay.")
+            st.caption("Please run the analyzer in the full computer-vision environment and upload the clip again.")
+        else:
+            st.video(str(video_path))
         if lesson.get("analysis") in ("plie", "tendu", "arabesque"):
             cue_name = "knee" if lesson["analysis"] == "plie" and camera_view == "Front" else "posture" if lesson["analysis"] == "plie" else "supporting hip" if lesson["analysis"] == "arabesque" else "foot alignment"
-            if hosted_preview:
-                st.caption(f"Selected angle: {camera_view} view · Practice cue: {cue_name}.")
-                st.caption("Hosted preview mode: landmark overlays are unavailable in this runtime.")
-            else:
+            if not hosted_preview and video_path is not None:
                 st.caption(f"Analyzed angle: {camera_view} view · Green lines show the {cue_name} cue.")
 
     with st.container(border=True):
         st.subheader("Slow-motion overlay review")
-        st.caption("Review the annotated movement at half speed and jump to the moments that matter most.")
-        slow_video_path = make_slow_motion_video(str(video_path))
+        st.caption("Review the annotated movement at half speed.")
+        if video_path is None or not video_path.exists():
+            st.warning("Slow-motion review is unavailable until an annotated feedback video is created.")
+            slow_video_path = None
+        else:
+            slow_video_path = make_slow_motion_video(str(video_path))
         moments = key_moments(technique)
         moment_name = st.selectbox("Jump to key moment", list(moments), key="key_moment_name")
         max_seek = max(float(moments.get("Return", 0.0)), 0.1)
@@ -436,55 +608,51 @@ with video_col:
             format="%.1f s",
             key="scrub_time",
         )
-        st.video(slow_video_path, start_time=int(scrub_time))
-        st.caption(f"0.5× playback · starting at {scrub_time:.1f} seconds · red/green overlays remain visible.")
+        if slow_video_path is not None:
+            st.video(slow_video_path, start_time=int(scrub_time))
+            st.caption(f"0.5× playback · starting at {scrub_time:.1f} seconds · green tracking overlays are encoded in the video.")
 
 with cue_col:
     with st.container(border=True):
-        st.subheader("Today's coaching cue")
-        feedback_type = "Knee alignment" if lesson["analysis"] == "plie" and camera_view == "Front" else "Posture and depth" if lesson["analysis"] == "plie" else "Supporting-hip stability" if lesson["analysis"] == "arabesque" else "Foot alignment"
-        st.caption(f"{camera_view} view · {feedback_type}")
+        st.subheader("Coach's note")
+        st.caption(f"{camera_view} view")
         if lesson.get("analysis") == "plie" and camera_view == "Side":
-            focus_text = "Stay upright and control the depth"
-            detail = "From the side, keep your ribs stacked over your hips as you lower and rise smoothly."
+            focus_text = "Stay tall and control the depth"
+            detail = "Stay tall through the crown of your head. Keep your ribs over your hips as you lower and rise."
         elif lesson.get("analysis") == "plie":
             focus_text = lesson["focus"]
-            detail = "As you lower into first position, let the knees travel in the same direction as the toes."
+            detail = "Let your knees travel over your toes. Keep the whole foot on the floor and use only the turnout you can control."
         elif lesson.get("analysis") == "tendu":
             focus_text = lesson["focus"]
-            detail = "As the foot reaches away, keep the foot line consistent with the lower leg and finish through the toes."
+            detail = "Brush the floor as you reach. Finish through the heel, ball of the foot, and toes without sickling."
         elif lesson.get("analysis") == "arabesque":
             focus_text = lesson["focus"]
             hip_difference = reference_comparison.get("supporting_hip_offset_ratio_difference") if reference_comparison else None
             leg_difference = reference_comparison.get("working_leg_straightness_degrees_difference") if reference_comparison else None
             torso_difference = reference_comparison.get("torso_lean_degrees_difference") if reference_comparison else None
             if hip_difference is not None and hip_difference > 0.04:
-                detail = "Your supporting-hip offset is above the lesson's positioning benchmark. Lower the working leg slightly and keep the supporting hip organized over the standing foot."
+                detail = "Lower the working leg a little. Keep the supporting hip right over the standing foot."
             elif leg_difference is not None and leg_difference < -3:
-                detail = "The lifted leg is less extended than the reference line. Choose a lower height, lengthen through the knee, and keep the torso long rather than arching the lower back."
+                detail = "Choose a lower leg height and lengthen through the knee. Keep the torso long instead of arching the lower back."
             elif torso_difference is not None and torso_difference > 4:
-                detail = "Your torso is leaning more than the reference line. Keep the shoulders and hips organized, then lift the working leg only as high as you can without collapsing the lower back."
+                detail = "Keep the shoulders and hips organized. Lift the working leg only as high as you can without collapsing the lower back."
             elif hip_difference is not None and hip_difference < -0.04:
-                detail = "Your supporting side is tracking within a strong positioning range. Keep the hip organized over the standing foot as you build height."
+                detail = "Your supporting hip is holding well. Keep it over the standing foot as you build height."
             else:
-                detail = "As the working leg lifts, keep the supporting hip organized over the standing foot and choose height you can control."
+                detail = "Keep the supporting hip over the standing foot. Choose a leg height you can control."
         elif lesson.get("analysis") == "hip_alignment":
             focus_text = lesson["focus"]
-            detail = "As the back leg lengthens, keep the working hip down and finish the close to fifth position."
+            detail = "As the back leg lengthens, keep the working hip down and close all the way to fifth."
         else:
             focus_text = lesson["focus"]
-            detail = "As you bend, keep the front of the ribs stacked above the pelvis."
-        st.markdown(f"### {focus_text}")
+            detail = "As you bend, keep the front of the ribs stacked over the pelvis."
         if pose_quality is not None and pose_quality >= 0.75:
             st.success("The clip was clear enough to track your full-body pose.")
         else:
             st.warning("Some frames were difficult to track. Treat this correction as tentative and improve the lighting or camera distance next time.")
-        st.write(f"{detail} Use the on-screen cue as a practice reminder—not as a grade.")
-        st.markdown("#### Strengths")
-        st.write("You completed a focused repetition with a clear technique target and a consistent camera view.")
-        st.markdown("#### Area to improve")
-        st.write(f"Prioritize one adjustment: {focus_text.lower()}.")
-        st.success("Try one slower repetition, then replay the clip.")
+        st.write(detail)
+        st.markdown("#### Next repetition")
+        st.write("Repeat once with the same camera setup.")
 
     if annotated_path.exists():
         with st.container(border=True):
@@ -492,7 +660,7 @@ with cue_col:
             st.image(str(annotated_path), width="stretch")
             st.caption("Pose landmarks and the alignment line used for this practice cue.")
 
-st.subheader("A quick read of this repetition")
+st.subheader("Measurements")
 if technique is not None and not technique.empty:
     usable_count = len(technique)
     total_count = len(pd.read_csv(technique_path))
@@ -552,7 +720,7 @@ if technique is not None and not technique.empty:
             if column in technique.columns
         ]
         st.line_chart(technique.set_index("timestamp_seconds")[chart_columns], y_label="Camera-dependent alignment measures", x_label="Time (seconds)")
-        st.caption("The lifted-leg line, torso organization, shoulder–hip relationship, and standing-foot line are camera-dependent proxies—not anatomical grades.")
+        st.caption("Camera-dependent alignment measures; not anatomical grades.")
     elif "supporting_hip_offset_ratio" in technique.columns:
         metric_column = "supporting_hip_offset_ratio"
         metric_cols[0].metric("Average hip offset", f"{technique[metric_column].mean():.2f}")
@@ -568,7 +736,7 @@ else:
 
 with st.container(border=True):
     st.subheader("Save this practice session")
-    st.caption("Keep this review private in your session log so future attempts can be compared like with like.")
+    st.caption("Saved to this session only.")
     session_note = st.text_area("How did it feel?", placeholder="Example: Easier to keep the left knee tracking, but I lost the line near the bottom of the plié.", key="session_note")
     session_feel = st.radio("Overall feel", ["Harder than expected", "About the same", "Clearer than before"], horizontal=True, key="session_feel")
     if st.button("Save to practice log", type="primary", key="save_review_session"):
@@ -587,4 +755,4 @@ with st.container(border=True):
         st.success("Saved to your private practice log.")
 
 with st.expander("How to use this feedback"):
-    st.markdown("- Pause when the red cue appears.\n- Make one small adjustment, then try the phrase again.\n- Keep the camera angle and distance consistent between attempts.\n\nThis is a camera-dependent practice aid, not a ballet grade, diagnosis, or replacement for an instructor.")
+    st.markdown("- Pause at the red cue.\n- Make one adjustment.\n- Repeat with the same camera setup.")

@@ -4,6 +4,10 @@ __pycache__
 *.mov
 *.docx
 *.pdf
+*.mp4
+*.m4v
+*.MP4
+*.M4V
 output
 step one
 step two
@@ -12,3 +16,5 @@ step two
 analysis_output/selected_clips
 analysis_output/full_training_overview.jpg
 analysis_output/technique_review_sheet.jpg
+Reference Videos
+raw_dance_vids

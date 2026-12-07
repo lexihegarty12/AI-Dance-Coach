@@ -1,6 +1,10 @@
 import streamlit as st
 
 from app_core import CORRECTION_PATHWAYS
+from app_state import initialize_account_state
+
+
+initialize_account_state()
 
 
 st.title("Personalized training plan")
@@ -70,5 +74,20 @@ with st.container(border=True):
     st.subheader("After your practice week")
     st.write("Record the same movement from the same camera angle and return to Lesson review. Compare one correction at a time instead of trying to change everything at once.")
     st.caption("Use **Lesson review** in the navigation above when you are ready to record your next attempt.")
+
+plan = {
+    "correction": selected_name,
+    "level": st.session_state.training_plan_level,
+    "practice_days": days,
+    "minutes_per_session": minutes,
+    "practice_stage": practice_stage,
+}
+if st.button("Save this plan to my account", type="primary"):
+    saved_plans = st.session_state.saved_training_plans
+    if plan not in saved_plans:
+        saved_plans.append(plan)
+        st.success("Training plan saved to your session account.")
+    else:
+        st.info("This plan is already saved to your session account.")
 
 st.warning("This plan is practice guidance, not a medical assessment or a replacement for an in-person teacher. Stop if you feel pain.")

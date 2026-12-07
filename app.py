@@ -17,7 +17,6 @@ inject_app_styles()
 
 with st.sidebar:
     st.markdown('<div class="brand-mark">barre</div><div class="brand-rule"></div>', unsafe_allow_html=True)
-    st.caption("Practice, measured.")
     st.markdown("**Current lessons**")
     st.caption("Demi-plié · Tendu · Arabesque")
     st.caption("Camera-dependent practice cues — not grades or medical advice")
@@ -28,10 +27,8 @@ with st.sidebar:
 
 page = st.navigation(
     [
-        st.Page("app_pages/lesson_review.py", title="Lesson review", icon=":material/ondemand_video:"),
-        st.Page("app_pages/training_plan.py", title="Training plan", icon=":material/calendar_month:"),
-        st.Page("app_pages/progress.py", title="Progress", icon=":material/insights:"),
-        st.Page("app_pages/account.py", title="My account", icon=":material/account_circle:"),
+        st.Page("app_pages/lesson_review.py", title="Technique analyzer"),
+        st.Page("app_pages/account.py", title="My account"),
     ],
     position="top",
 )

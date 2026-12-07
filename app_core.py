@@ -37,7 +37,7 @@ LESSONS = {
     "Demi-plié in first": {
         "slug": "bad_plie_front_metrics",
         "description": "A front-view demi-plié in first position with a focus on knee tracking.",
-        "focus": "Keep your knees tracking over your toes",
+        "focus": "Knees over toes",
         "level": "Foundational",
         "duration": "00:36",
         "analysis": "plie",
@@ -45,7 +45,7 @@ LESSONS = {
     "Tendu": {
         "slug": "tendu_front_alignment",
         "description": "A front-view tendu with a focus on reaching through the foot without sickling.",
-        "focus": "Keep the foot aligned as you extend",
+        "focus": "Reach through the foot",
         "level": "Foundational",
         "duration": "00:35",
         "analysis": "tendu",
@@ -53,7 +53,7 @@ LESSONS = {
     "Arabesque": {
         "slug": "arabesque_reference",
         "description": "A rear-view arabesque with a focus on supporting-hip stability and a long working leg.",
-        "focus": "Keep the supporting hip organized as the working leg lifts",
+        "focus": "Keep the supporting hip over the foot",
         "level": "Foundational",
         "duration": "00:30",
         "analysis": "arabesque",
@@ -65,7 +65,7 @@ CORRECTION_PATHWAYS = {
         "summary": "Build control so the torso supports the arabesque without collapsing or shifting sideways.",
         "issue": "torso_stability",
         "positions": "Arabesque and arabesque penché",
-        "cue": "Keep the ribs organized over the supporting hip while the working leg lengthens away.",
+        "cue": "Keep the supporting hip over the foot while the working leg lengthens away.",
         "exercises": [
             ("Wall-supported arabesque", "3 holds per side", "Use the wall lightly and notice whether the ribs stay quiet as the leg lifts."),
             ("Low arabesque tendu", "6 slow repetitions per side", "Slide the working leg back and return without letting the standing hip hike."),
@@ -121,7 +121,7 @@ VIDEO_LIBRARY = {
             "stages": ["First time with this cue", "Still inconsistent"],
             "duration_minutes": 12,
             "annotations": [
-                ("Look for", "Keep the supporting side organized before asking the working leg to lift."),
+                ("Look for", "Keep the supporting hip over the foot before asking the working leg to lift."),
                 ("Try this", "Think of the ribs staying stacked over the pelvis while the leg lengthens away."),
                 ("Check", "If the torso shifts to create height, lower the leg and rebuild the line."),
             ],

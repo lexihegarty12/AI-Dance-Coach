@@ -79,6 +79,11 @@ def arabesque_metrics(landmarks: object) -> dict[str, float | int | None]:
     working_leg_straightness = joint_angle(landmarks[working_hip_index], landmarks[working_knee_index], landmarks[working_ankle_index])
     support_foot = landmarks[support_foot_index]
     standing_foot_line = abs(math.degrees(math.atan2(support_foot.y - support_ankle.y, support_foot.x - support_ankle.x)))
+    ankle_gap_ratio = abs(landmarks[27].y - landmarks[28].y) / torso_length
+    # Calibrated from the bundled arabesque references: a raised working leg
+    # creates a meaningful ankle-height gap while the working knee remains
+    # broadly extended.
+    arabesque_detected = ankle_gap_ratio >= 0.18 and working_leg_straightness >= 135
 
     return {
         "supporting_hip_offset_ratio": abs(support_hip.x - support_ankle.x) / support_leg_length,
@@ -87,6 +92,8 @@ def arabesque_metrics(landmarks: object) -> dict[str, float | int | None]:
         "shoulder_hip_offset_ratio": shoulder_hip_offset,
         "shoulder_hip_line_difference_degrees": shoulder_hip_line_difference,
         "standing_foot_line_degrees": standing_foot_line,
+        "ankle_gap_ratio": ankle_gap_ratio,
+        "arabesque_detected": int(arabesque_detected),
         "supporting_side": support_side,
         "confidence": confidence,
     }
@@ -153,7 +160,7 @@ def analyze_video(video_path: Path, output_dir: Path) -> None:
                     label = f"Hip offset {offset:.2f} · Leg {metrics['working_leg_straightness_degrees']:.0f}°" if offset is not None else "Arabesque alignment: low confidence"
                     cv2.putText(annotated_sample, label, (24, 42), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 220, 0), 2, cv2.LINE_AA)
             else:
-                metrics = {"supporting_hip_offset_ratio": None, "working_leg_straightness_degrees": None, "torso_lean_degrees": None, "shoulder_hip_offset_ratio": None, "shoulder_hip_line_difference_degrees": None, "standing_foot_line_degrees": None, "confidence": None}
+                metrics = {"supporting_hip_offset_ratio": None, "working_leg_straightness_degrees": None, "torso_lean_degrees": None, "shoulder_hip_offset_ratio": None, "shoulder_hip_line_difference_degrees": None, "standing_foot_line_degrees": None, "ankle_gap_ratio": None, "arabesque_detected": 0, "confidence": None}
             rows.append({
                 "frame_index": frame_index,
                 "timestamp_seconds": round(frame_index / fps, 3),
@@ -163,6 +170,8 @@ def analyze_video(video_path: Path, output_dir: Path) -> None:
                 "shoulder_hip_offset_ratio": metrics["shoulder_hip_offset_ratio"],
                 "shoulder_hip_line_difference_degrees": metrics.get("shoulder_hip_line_difference_degrees"),
                 "standing_foot_line_degrees": metrics["standing_foot_line_degrees"],
+                "ankle_gap_ratio": metrics.get("ankle_gap_ratio"),
+                "arabesque_detected": metrics.get("arabesque_detected", 0),
                 "confidence": metrics["confidence"],
             })
             frame_index += 1

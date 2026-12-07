@@ -45,6 +45,10 @@ def inject_app_styles() -> None:
         .score-panel .score { color: var(--ink-strong); font: 700 3.5rem/1 var(--font-body); margin: .5rem 0 1.35rem; }
         .score-panel .score-note { color: var(--muted); font-size: .82rem; line-height: 1.45; }
         .assessment-note { border-left: 3px solid var(--ink-strong); background: var(--accent-soft); border-radius: 0 12px 12px 0; padding: .9rem 1rem; color: var(--ink); }
+        .upload-meta { color:var(--muted); font-size:.8rem; line-height:1.5; margin:.45rem 0 0; }
+        .feedback-progress { height: 8px; width: 100%; margin: 1rem 0 .35rem; border-radius: 999px; background: #F4D8E3; overflow: hidden; }
+        .feedback-progress > div { height: 100%; border-radius: inherit; background: #E77AA3; transition: width .25s ease; }
+        .feedback-progress-label { color: #A95A7A; font-size: .78rem; }
         .status-chip { display: inline-block; border: 1px solid currentColor; border-radius: 999px; padding: .3rem .7rem; font-size: .68rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
         .status-chip.strong { color: var(--strong); background: var(--strong-soft); }
         .status-chip.watch { color: var(--watch); background: var(--watch-soft); }
@@ -56,7 +60,7 @@ def inject_app_styles() -> None:
         [data-testid="stFileUploaderDropzone"] { border: 2px dashed #CFCCC6; background: var(--card); border-radius: 24px; padding: 1rem; }
         [data-testid="stFileUploaderDropzone"]:hover { border-color: var(--ink-strong); background: var(--card-hover); }
         [data-testid="stFileUploaderDropzone"] p, [data-testid="stFileUploaderDropzone"] small { color: var(--muted); }
-        [data-testid="stProgressBar"] > div > div { background: var(--ink-strong); }
+        [data-testid="stProgressBar"] > div > div { background: #E77AA3 !important; }
         [data-testid="stVideo"] { border: 0; border-radius: 16px; box-shadow: none; overflow: hidden; }
         [data-testid="stTabs"] button { color: var(--muted); }
         [data-testid="stTabs"] button[aria-selected="true"] { color: var(--ink-strong); border-bottom-color: var(--ink-strong); }

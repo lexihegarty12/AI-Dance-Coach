@@ -42,6 +42,27 @@ def supporting_hip_alignment(points: list[object]) -> tuple[float, int, int]:
     return offset, hip_index, ankle_index
 
 
+def angle_at_joint(first: object, vertex: object, last: object) -> float:
+    first_vector = (first.x - vertex.x, first.y - vertex.y)
+    last_vector = (last.x - vertex.x, last.y - vertex.y)
+    denominator = math.hypot(*first_vector) * math.hypot(*last_vector)
+    if denominator <= 1e-8:
+        return 0.0
+    cosine = max(-1.0, min(1.0, sum(a * b for a, b in zip(first_vector, last_vector)) / denominator))
+    return math.degrees(math.acos(cosine))
+
+
+def arabesque_pose_detected(points: list[object]) -> bool:
+    """Require a raised, extended working leg before showing arabesque cues."""
+    torso_length = max(math.hypot(points[11].x - points[23].x, points[11].y - points[23].y), 1e-6)
+    ankle_gap_ratio = abs(points[27].y - points[28].y) / torso_length
+    working_ankle = 28 if points[27].y > points[28].y else 27
+    working_hip = 24 if working_ankle == 28 else 23
+    working_knee = 26 if working_ankle == 28 else 25
+    working_leg_angle = angle_at_joint(points[working_hip], points[working_knee], points[working_ankle])
+    return ankle_gap_ratio >= 0.18 and working_leg_angle >= 135
+
+
 def plie_knee_offsets(points: list[object]) -> tuple[float, float]:
     hip_width = max(abs(points[23].x - points[24].x), 1e-6)
     left = abs(points[25].x - points[31].x) / hip_width
@@ -158,17 +179,25 @@ def render(video_path: Path, output_dir: Path, threshold: float, analysis: str, 
                             else:
                                 label = f"Working foot: {working_side} - alignment within review range"
                     elif analysis == "hip_alignment":
-                        offset, hip_index, ankle_index = supporting_hip_alignment(points)
-                        timestamp = frame_index / fps
-                        time_annotation = next((item for item in annotations if item["start_seconds"] <= timestamp < item["end_seconds"]), None)
-                        if time_annotation:
-                            color = (0, 0, 255)
-                            label = time_annotation["label"]
-                        elif offset > threshold:
-                            color = (0, 0, 255)
-                            label = "Check supporting hip - keep lift through standing side"
+                        if not arabesque_pose_detected(points):
+                            # The body is still successfully tracked on
+                            # transition frames. Keep the landmark skeleton
+                            # green so the learner can always see the pose;
+                            # reserve the arabesque cue for qualified frames.
+                            color = (0, 220, 0)
+                            label = "Body landmarks visible - hold arabesque for hip feedback"
                         else:
-                            label = "Supporting hip stacked over foot - good"
+                            offset, hip_index, ankle_index = supporting_hip_alignment(points)
+                            timestamp = frame_index / fps
+                            time_annotation = next((item for item in annotations if item["start_seconds"] <= timestamp < item["end_seconds"]), None)
+                            if time_annotation:
+                                color = (0, 0, 255)
+                                label = time_annotation["label"]
+                            elif offset > threshold:
+                                color = (0, 0, 255)
+                                label = "Check supporting hip - keep lift through standing side"
+                            else:
+                                label = "Supporting hip stacked over foot - good"
                     else:
                         lean, _, _ = torso_lean(points)
                         if lean > threshold:
@@ -188,6 +217,7 @@ def render(video_path: Path, output_dir: Path, threshold: float, analysis: str, 
                     cv2.line(frame, coords[27], coords[31], color, 8, cv2.LINE_AA)
                     cv2.line(frame, coords[28], coords[32], color, 8, cv2.LINE_AA)
                 elif analysis == "hip_alignment":
+                    _, hip_index, ankle_index = supporting_hip_alignment(points)
                     cv2.line(frame, coords[hip_index], coords[ankle_index], color, 8, cv2.LINE_AA)
                 else:
                     shoulder = ((coords[11][0] + coords[12][0]) // 2, (coords[11][1] + coords[12][1]) // 2)

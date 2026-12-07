@@ -1,8 +1,23 @@
-# AI Dance Coach: first technique analyzer
+# Ballet Technique Analysis Platform: first technique analyzer
 
 This first vertical slice analyzes one dancer and measures torso lean as a
 camera-dependent posture proxy. It is a practice cue, not a ballet grade or
 medical assessment.
+
+The next analysis model is reference-based: each lesson will have a
+teacher-approved example clip, and new attempts will be compared with that
+lesson-specific reference across a small set of technique measures. Reference
+profiles live in `data/reference_library.json`; the app currently keeps the
+profiles unconfigured until approved examples are added.
+
+## Accounts
+
+The app currently includes a local account workspace for profile preferences,
+saved-data export, privacy settings, and local data deletion. It is session
+scoped until persistent storage is connected. For real accounts, copy
+`.streamlit/secrets.toml.example` to `.streamlit/secrets.toml`, configure an
+OIDC provider, and connect the account store to a persistent database before
+deploying.
 
 ## Run it
 
